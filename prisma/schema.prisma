@@ -1,0 +1,157 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  passwordHash String
+  role      String   @default("user") // user, admin
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projects  Project[]
+  licenses  License[]
+  transfers TransferRequest[] @relation("initiator")
+  approvals TransferRequest[] @relation("approver")
+}
+
+model Plan {
+  id        String   @id @default(cuid())
+  name      String   @unique // gold, platinum, diamond
+  features  Json     // { lattice_dimension, fragment_copies, cipher_bits, ... }
+  quotas    Json     // { messages_per_month, concurrent_sessions, ... }
+  price     Int      // in cents
+  stripePriceId String?
+  createdAt DateTime @default(now())
+
+  licenses  License[]
+  projects  Project[]
+}
+
+model License {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  codeHash  String   @unique
+  planId    String
+  plan      Plan     @relation(fields: [planId], references: [id])
+  
+  createdAt DateTime @default(now())
+  expiresAt DateTime?
+  usedAt    DateTime?
+  
+  usedByProjectId String?
+  usedByProject   Project? @relation(fields: [usedByProjectId], references: [id])
+  
+  transferCount     Int   @default(0)
+  transferLimit     Int   @default(1)
+  lastTransferredAt DateTime?
+  transferCooldownUntil DateTime?
+  
+  transferRequests TransferRequest[]
+  auditLogs AuditLog[]
+}
+
+model Project {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id])
+  
+  name      String
+  planId    String
+  plan      Plan     @relation(fields: [planId], references: [id])
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  licenses  License[]
+  apiKeys   ApiKey[]
+  oneTimeTokens OneTimeToken[]
+  buildRequests BuildRequest[]
+  transferRequestsFrom TransferRequest[] @relation("from")
+  transferRequestsTo TransferRequest[] @relation("to")
+  auditLogs AuditLog[]
+}
+
+model ApiKey {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  
+  keyHash   String   @unique
+  createdAt DateTime @default(now())
+  revokedAt DateTime?
+  revoked   Boolean  @default(false)
+}
+
+model OneTimeToken {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  
+  tokenHash String   @unique
+  metadata  Json?
+  
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+}
+
+model BuildRequest {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  
+  status    String   @default("pending") // pending, consumed, expired
+  requestPayload Json?
+  responsePayload Json?
+  
+  createdAt DateTime @default(now())
+  consumedAt DateTime?
+}
+
+model TransferRequest {
+  id        String   @id @default(cuid())
+  licenseId String
+  license   License  @relation(fields: [licenseId], references: [id])
+  
+  fromProjectId String
+  fromProject   Project  @relation("from", fields: [fromProjectId], references: [id])
+  
+  toProjectId   String
+  toProject     Project  @relation("to", fields: [toProjectId], references: [id])
+  
+  initiatorId   String
+  initiator     User     @relation("initiator", fields: [initiatorId], references: [id])
+  
+  status    String   @default("pending") // pending, approved, rejected, expired
+  token     String   @unique
+  
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  approvedAt DateTime?
+  approvedById String?
+  approvedBy   User?    @relation("approver", fields: [approvedById], references: [id])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id])
+  
+  licenseId String?
+  license   License? @relation(fields: [licenseId], references: [id])
+  
+  eventType String   // license_created, license_redeemed, transfer_requested, etc.
+  details   Json
+  
+  createdAt DateTime @default(now())
+}
